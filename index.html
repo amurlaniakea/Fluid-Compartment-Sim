@@ -1,0 +1,1530 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later | Author: Pedro Sordo Martínez <amurlaniakea@gmail.com> -->
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fluid-Compartment-Sim | Osmosis & IV Fluid Therapy</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com">document.querySelectorAll("canvas").forEach(c=>{const x=c.getContext("2d");if(x){x.save();x.shadowColor="rgba(56,189,248,.7)";x.shadowBlur=16;x.strokeStyle="#38bdf8";x.lineWidth=1.2;for(let r=35;r<=115;r+=20){x.beginPath();x.ellipse(c.width/2,c.height/2,r*1.5,r*.8,0,0,Math.PI*2);x.stroke();}x.restore();}});</script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            medical: {
+              darkBg: '#090d16',
+              darkCard: '#111827',
+              darkBorder: '#1f2937',
+              accent: '#06b6d4',
+              ecf: '#38bdf8',
+              icf: '#a855f7',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom scrollbar & subtle clinical grid */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.5); }
+    
+    .clinical-grid {
+      background-size: 24px 24px;
+      background-image: 
+        linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+    }
+    .dark .clinical-grid {
+      background-image: 
+        linear-gradient(to right, rgba(56, 189, 248, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.05) 1px, transparent 1px);
+    }
+
+    @keyframes pulse-glow {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .animate-drip {
+      animation: pulse-glow 1.2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-[#090d16] dark:text-slate-100 font-sans antialiased transition-colors duration-300 min-h-screen flex flex-col">
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-[#0d1320]/90 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <!-- Brand / Title -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 shrink-0">
+          <svg class="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+          </svg>
+        </div>
+        <div class="truncate">
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight truncate">Fluid-Compartment-Sim</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
+              v1.0 • ICU Lab
+            </span>
+          </div>
+          <p id="ui-subtitle" class="text-xs text-slate-500 dark:text-slate-400 truncate">Ósmosis y Terapia de Fluidos Intravenosos</p>
+        </div>
+      </div>
+
+      <!-- Right Controls: Language Selector, Theme Toggle, GitHub Repo Button -->
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+        <!-- Language Switcher (ES / FR / EN) -->
+        <div class="flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200 dark:border-slate-700" role="group" aria-label="Language selector">
+          <button onclick="setLanguage('es')" id="lang-es" class="lang-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition-all">ES</button>
+          <button onclick="setLanguage('fr')" id="lang-fr" class="lang-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition-all">FR</button>
+          <button onclick="setLanguage('en')" id="lang-en" class="lang-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition-all">EN</button>
+        </div>
+
+        <!-- Dark/Light Theme Toggle -->
+        <button onclick="toggleTheme()" id="theme-toggle" class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 transition-colors" title="Toggle Dark/Light Mode">
+          <!-- Sun Icon (shown in dark mode) -->
+          <svg id="icon-sun" class="w-4 h-4 hidden dark:block text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <!-- Moon Icon (shown in light mode) -->
+          <svg id="icon-moon" class="w-4 h-4 block dark:hidden text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
+
+        <!-- GitHub Repo & Pages Setup Modal Button -->
+        <button onclick="openRepoModal()" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-cyan-600 dark:hover:bg-cyan-500 text-white text-xs font-semibold shadow-sm transition-all">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+          </svg>
+          <span id="ui-repo-btn" class="hidden md:inline">GitHub Repo & Pages</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace Grid -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+    
+    <!-- LEFT COLUMN: IV Therapy Controls & Clinical Scenarios (4 cols on lg) -->
+    <section class="lg:col-span-4 flex flex-col gap-5">
+      
+      <!-- Clinical Presets & Patient Baseline Card -->
+      <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+          <h2 id="ui-scenarios-title" class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-cyan-500"></span>
+            Escenarios Clínicos (70 kg)
+          </h2>
+          <button onclick="resetBaseline()" id="ui-reset-btn" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-cyan-600 dark:text-cyan-400 transition-colors">
+            ↺ Homeostasis
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="loadScenario('normal')" id="scen-normal" class="scen-btn text-left p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-cyan-500/60 bg-slate-50/60 dark:bg-slate-800/40 transition-all">
+            <div id="ui-scen-normal-t" class="text-xs font-semibold">Normal Basal</div>
+            <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">Na⁺ 140 | 286 mOsm</div>
+          </button>
+
+          <button onclick="loadScenario('hypernatremia')" id="scen-hypernatremia" class="scen-btn text-left p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-amber-500/60 bg-slate-50/60 dark:bg-slate-800/40 transition-all">
+            <div id="ui-scen-hyper-t" class="text-xs font-semibold text-amber-600 dark:text-amber-400">Deshidratación Hiper</div>
+            <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">Na⁺ 162 | 330 mOsm</div>
+          </button>
+
+          <button onclick="loadScenario('siadh')" id="scen-siadh" class="scen-btn text-left p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-purple-500/60 bg-slate-50/60 dark:bg-slate-800/40 transition-all">
+            <div id="ui-scen-siadh-t" class="text-xs font-semibold text-purple-600 dark:text-purple-400">Hiponatremia / SIADH</div>
+            <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">Na⁺ 118 | 242 mOsm</div>
+          </button>
+
+          <button onclick="loadScenario('shock')" id="scen-shock" class="scen-btn text-left p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-rose-500/60 bg-slate-50/60 dark:bg-slate-800/40 transition-all">
+            <div id="ui-scen-shock-t" class="text-xs font-semibold text-rose-600 dark:text-rose-400">Shock Hipovolémico</div>
+            <div class="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">ECF -3.5L | Isotónico</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- IV Fluid Infusion Pump Panel -->
+      <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex-1 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h2 id="ui-iv-panel-title" class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-drip"></span>
+              Prescripción Intravenosa (IV)
+            </h2>
+            <span id="ui-total-infused" class="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              Total: 0 mL
+            </span>
+          </div>
+
+          <!-- Bolus Volume Selector -->
+          <div class="mb-4">
+            <label id="ui-bolus-label" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">Volumen del Bolo a Administrar:</label>
+            <div class="grid grid-cols-3 gap-2">
+              <button onclick="selectBolus(250)" id="bolus-250" class="bolus-btn py-1.5 rounded-xl text-xs font-mono font-semibold border transition-all">+250 mL</button>
+              <button onclick="selectBolus(500)" id="bolus-500" class="bolus-btn py-1.5 rounded-xl text-xs font-mono font-semibold border transition-all">+500 mL</button>
+              <button onclick="selectBolus(1000)" id="bolus-1000" class="bolus-btn py-1.5 rounded-xl text-xs font-mono font-semibold border transition-all">+1000 mL</button>
+            </div>
+          </div>
+
+          <!-- Fluid Solutions List -->
+          <div class="space-y-2.5">
+            <!-- 1. 0.9% NaCl -->
+            <button onclick="infuseFluid('ns09')" class="w-full group text-left p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-sky-500 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-sky-500/5 transition-all">
+              <div class="flex items-center justify-between">
+                <span id="ui-fluid-ns09-name" class="text-sm font-bold text-slate-800 dark:text-slate-100 group-hover:text-sky-500 transition-colors">Salino 0.9% (SSF)</span>
+                <span id="ui-tag-iso-1" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400">Isotónico</span>
+              </div>
+              <div class="flex items-center justify-between mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">
+                <span>Na⁺ 154 mEq/L</span>
+                <span>308 mOsm/L</span>
+              </div>
+              <p id="ui-fluid-ns09-desc" class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Expande únicamente el espacio extracelular (ECF) sin desplazamiento neto hacia la célula.</p>
+            </button>
+
+            <!-- 2. Ringer's Lactate -->
+            <button onclick="infuseFluid('rl')" class="w-full group text-left p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-teal-500 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-teal-500/5 transition-all">
+              <div class="flex items-center justify-between">
+                <span id="ui-fluid-rl-name" class="text-sm font-bold text-slate-800 dark:text-slate-100 group-hover:text-teal-500 transition-colors">Ringer Lactato</span>
+                <span id="ui-tag-iso-2" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-teal-500/15 text-teal-600 dark:text-teal-400">Isotónico Balanceado</span>
+              </div>
+              <div class="flex items-center justify-between mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">
+                <span>Na⁺ 130 | K⁺ 4 | Lactato</span>
+                <span>273 mOsm/L</span>
+              </div>
+              <p id="ui-fluid-rl-desc" class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Cristaloide balanceado de elección en reanimación y quemados; evita acidosis hiperclorémica.</p>
+            </button>
+
+            <!-- 3. D5W (5% Dextrose) with Clinical Pearl -->
+            <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/50">
+              <button onclick="infuseFluid('d5w')" class="w-full group text-left">
+                <div class="flex items-center justify-between">
+                  <span id="ui-fluid-d5w-name" class="text-sm font-bold text-slate-800 dark:text-slate-100 group-hover:text-indigo-400 transition-colors">Glucosado 5% (D5W)</span>
+                  <span id="ui-tag-d5w" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">Iso → Hipotónico</span>
+                </div>
+                <div class="flex items-center justify-between mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">
+                  <span>Glucosa 50g/L (Na⁺ 0)</span>
+                  <span>278 → 0 mOsm/L</span>
+                </div>
+                <p id="ui-fluid-d5w-desc" class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Isotónico en bolsa, pero al metabolizarse la glucosa queda agua libre que entra en la célula.</p>
+              </button>
+              <!-- D5W Metabolism Toggle -->
+              <div class="mt-2 pt-2 border-t border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between">
+                <span id="ui-d5w-meta-label" class="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">Metabolismo celular de glucosa:</span>
+                <button onclick="toggleD5WMetabolism()" id="d5w-meta-btn" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-600 text-white transition-colors">
+                  Activo (In vivo)
+                </button>
+              </div>
+            </div>
+
+            <!-- 4. 0.45% NaCl (Hypotonic) -->
+            <button onclick="infuseFluid('ns045')" class="w-full group text-left p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-purple-500 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-purple-500/5 transition-all">
+              <div class="flex items-center justify-between">
+                <span id="ui-fluid-ns045-name" class="text-sm font-bold text-slate-800 dark:text-slate-100 group-hover:text-purple-400 transition-colors">Salino Hipotónico 0.45%</span>
+                <span id="ui-tag-hypo" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-600 dark:text-purple-400">Hipotónico</span>
+              </div>
+              <div class="flex items-center justify-between mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">
+                <span>Na⁺ 77 mEq/L</span>
+                <span>154 mOsm/L</span>
+              </div>
+              <p id="ui-fluid-ns045-desc" class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Reduce osmolaridad plasmática; el agua se desplaza al ICF hidratando e hinchando las células.</p>
+            </button>
+
+            <!-- 5. 3% NaCl (Hypertonic) -->
+            <button onclick="infuseFluid('ns3')" class="w-full group text-left p-3 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-amber-500 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-amber-500/5 transition-all">
+              <div class="flex items-center justify-between">
+                <span id="ui-fluid-ns3-name" class="text-sm font-bold text-slate-800 dark:text-slate-100 group-hover:text-amber-400 transition-colors">Salino Hipertónico 3%</span>
+                <span id="ui-tag-hyper" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">Hipertónico</span>
+              </div>
+              <div class="flex items-center justify-between mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">
+                <span>Na⁺ 513 mEq/L</span>
+                <span>1026 mOsm/L</span>
+              </div>
+              <p id="ui-fluid-ns3-desc" class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Eleva bruscamente la osmolaridad del ECF, extrayendo agua del ICF y encogiendo las células.</p>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN: Osmosis Canvas + Telemetry & Didactic Feedback (8 cols on lg) -->
+    <section class="lg:col-span-8 flex flex-col gap-5">
+      
+      <!-- Real-time Physiological Telemetry Strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <!-- Plasma Osmolarity -->
+        <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm">
+          <div id="ui-stat-osm-label" class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Osmolaridad Plasmática</div>
+          <div class="mt-1 flex items-baseline gap-1.5">
+            <span id="val-osm" class="text-2xl font-mono font-bold text-cyan-600 dark:text-cyan-400">286</span>
+            <span class="text-xs font-mono text-slate-400">mOsm/L</span>
+          </div>
+          <div id="ui-stat-osm-ref" class="text-[11px] text-slate-400 mt-0.5">Ref: 275 - 295</div>
+        </div>
+
+        <!-- Serum Sodium -->
+        <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm">
+          <div id="ui-stat-na-label" class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Sodio Sérico [Na⁺]</div>
+          <div class="mt-1 flex items-baseline gap-1.5">
+            <span id="val-na" class="text-2xl font-mono font-bold text-sky-600 dark:text-sky-400">140.0</span>
+            <span class="text-xs font-mono text-slate-400">mEq/L</span>
+          </div>
+          <div id="ui-stat-na-ref" class="text-[11px] text-slate-400 mt-0.5">Ref: 135 - 145</div>
+        </div>
+
+        <!-- ECF Volume -->
+        <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm">
+          <div id="ui-stat-ecf-label" class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Volumen Extracelular</div>
+          <div class="mt-1 flex items-baseline gap-1.5">
+            <span id="val-ecf" class="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">14.00</span>
+            <span class="text-xs font-mono text-slate-400">L</span>
+          </div>
+          <div id="val-ecf-diff" class="text-[11px] font-mono text-slate-400 mt-0.5">Δ 0.00 L (20% peso)</div>
+        </div>
+
+        <!-- ICF Volume -->
+        <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm">
+          <div id="ui-stat-icf-label" class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Volumen Intracelular</div>
+          <div class="mt-1 flex items-baseline gap-1.5">
+            <span id="val-icf" class="text-2xl font-mono font-bold text-purple-600 dark:text-purple-400">28.00</span>
+            <span class="text-xs font-mono text-slate-400">L</span>
+          </div>
+          <div id="val-icf-diff" class="text-[11px] font-mono text-slate-400 mt-0.5">Δ 0.00 L (40% peso)</div>
+        </div>
+      </div>
+
+      <!-- Interactive Cellular & Osmosis Canvas Container -->
+      <div class="rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
+        <!-- Canvas Top Bar / Legend -->
+        <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-900/50">
+          <div class="flex items-center gap-4 text-xs">
+            <span class="flex items-center gap-1.5 font-medium">
+              <span class="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></span>
+              <span id="ui-leg-h2o">Moléculas H₂O</span>
+            </span>
+            <span class="flex items-center gap-1.5 font-medium">
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>
+              <span id="ui-leg-na">Solutos (Na⁺ / Cl⁻)</span>
+            </span>
+            <span class="flex items-center gap-1.5 font-medium">
+              <span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>
+              <span id="ui-leg-cell">Célula (ICF)</span>
+            </span>
+          </div>
+
+          <!-- Live Tonicity Badge -->
+          <div id="tonicity-badge" class="px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+            ISOTÓNICO • EQUILIBRIO OSMÓTICO
+          </div>
+        </div>
+
+        <!-- Responsive Canvas Wrapper -->
+        <div id="canvas-wrapper" class="relative w-full h-[340px] sm:h-[390px] clinical-grid select-none">
+          <canvas id="simCanvas" class="w-full h-full block"></canvas>
+
+          <!-- Floating Osmotic Shift Indicator Overlay -->
+          <div class="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+            <div class="px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900/90 backdrop-blur border border-slate-200 dark:border-slate-700/80 text-xs font-mono shadow-sm">
+              <span id="ui-flux-label" class="text-slate-500 dark:text-slate-400">Flujo Neto H₂O:</span>
+              <span id="val-flux" class="font-bold text-cyan-600 dark:text-cyan-400 ml-1">0 mL (Equilibrio)</span>
+            </div>
+
+            <div class="px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900/90 backdrop-blur border border-slate-200 dark:border-slate-700/80 text-xs font-mono shadow-sm">
+              <span id="ui-vol-pct-label" class="text-slate-500 dark:text-slate-400">Volumen Celular:</span>
+              <span id="val-cell-pct" class="font-bold text-purple-600 dark:text-purple-400 ml-1">100.0%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Clinical & Didactic Explanation Card -->
+      <div id="clinical-feedback-card" class="rounded-2xl bg-white dark:bg-[#111827] border-l-4 border-l-cyan-500 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm transition-all">
+        <div class="flex items-start gap-3">
+          <div id="feedback-icon-box" class="w-9 h-9 rounded-xl bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0 mt-0.5">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 id="feedback-title" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                Estado Basal Homeostático (Equilibrio Isotónico)
+              </h3>
+              <span id="feedback-alert-pill" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
+                Alerta Clínica
+              </span>
+            </div>
+            <p id="feedback-body" class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+              La osmolaridad extracelular (286 mOsm/L) iguala a la osmolaridad intracelular. No existe gradiente osmótico neto: las moléculas de agua entran y salen a través de las acuaporinas a la misma velocidad, manteniendo la morfología bicóncava normal de los eritrocitos y el volumen neuronal estable.
+            </p>
+            <div id="feedback-pearl" class="mt-3 p-2.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/70 text-xs text-slate-700 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70">
+              <strong class="text-cyan-600 dark:text-cyan-400">💡 Perla Clínica:</strong> Selecciona un escenario patológico o infunde una solución intravenosa para observar en tiempo real la redistribución de agua entre el compartimento extracelular (ECF) e intracelular (ICF).
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200 dark:border-slate-800/80 py-4 px-4 sm:px-6 lg:px-8 text-center text-xs text-slate-500 dark:text-slate-400">
+    <p id="ui-footer">Fluid-Compartment-Sim • Simulador Educativo de Fisiología Renal y Terapia Intravenosa para Enfermería y Medicina de Urgencias.</p>
+  </footer>
+
+  <!-- GitHub Repository & GitHub Pages Deployment Modal -->
+  <div id="repo-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-2xl max-w-2xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+      <!-- Modal Header -->
+      <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-cyan-500/15 text-cyan-500 flex items-center justify-center">
+            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" /></svg>
+          </div>
+          <div>
+            <h3 id="ui-modal-title" class="text-base font-bold">Estructura del Repositorio y GitHub Pages</h3>
+            <p id="ui-modal-sub" class="text-xs text-slate-500 dark:text-slate-400">Listo para desplegar sin dependencias de compilación (Zero-Build)</p>
+          </div>
+        </div>
+        <button onclick="closeRepoModal()" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">✕</button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-5 overflow-y-auto space-y-4 text-xs sm:text-sm">
+        <!-- Directory Tree -->
+        <div>
+          <h4 id="ui-modal-tree-title" class="font-bold text-slate-800 dark:text-slate-200 mb-1.5">1. Estructura recomendada de archivos en GitHub:</h4>
+          <pre class="p-3 rounded-xl bg-slate-900 text-cyan-300 font-mono text-xs overflow-x-auto border border-slate-800">Fluid-Compartment-Sim/
+├── index.html        # Aplicación completa (HTML5 + Tailwind + Simulador Canvas + i18n ES/FR/EN)
+├── README.md         # Documentación clínica, fórmulas fisiológicas y guía de uso
+└── LICENSE           # Licencia MIT Open-Source</pre>
+        </div>
+
+        <!-- Steps to publish on GitHub Pages -->
+        <div>
+          <h4 id="ui-modal-steps-title" class="font-bold text-slate-800 dark:text-slate-200 mb-1.5">2. Despliegue instantáneo en GitHub Pages:</h4>
+          <ol id="ui-modal-steps-list" class="list-decimal list-inside space-y-1 text-slate-600 dark:text-slate-300 text-xs">
+            <li>Crea un nuevo repositorio público en GitHub llamado <code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-cyan-500">Fluid-Compartment-Sim</code>.</li>
+            <li>Sube este archivo como <code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono">index.html</code> junto con el <code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono">README.md</code> de abajo.</li>
+            <li>Ve a <strong>Settings → Pages</strong>, selecciona la rama <code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono">main</code> y carpeta <code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono">/ (root)</code>, y pulsa <strong>Save</strong>.</li>
+            <li>En 60 segundos tu simulador estará activo en <code class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-emerald-500">https://tu-usuario.github.io/Fluid-Compartment-Sim/</code>.</li>
+          </ol>
+        </div>
+
+        <!-- Copyable README.md -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <h4 class="font-bold text-slate-800 dark:text-slate-200">3. Contenido para <code class="font-mono text-cyan-500">README.md</code>:</h4>
+            <button onclick="copyReadme()" id="copy-readme-btn" class="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition-colors">
+              Copiar README.md
+            </button>
+          </div>
+          <textarea id="readme-content" readonly rows="8" class="w-full p-3 rounded-xl bg-slate-900 text-slate-200 font-mono text-xs border border-slate-800 focus:outline-none"># Fluid-Compartment-Sim 💧🩺
+
+Interactive physiological simulator of **Osmosis & Intravenous Fluid Therapy** across Intracellular (ICF) and Extracellular (ECF) fluid compartments. Built for Nursing, Emergency Medicine, and Critical Care education.
+
+## ✨ Key Features
+- **Trilingual Support (ES / FR / EN):** Instant dynamic translation of UI, fluid pharmacology, and clinical alerts.
+- **Real-Time Osmotic Physics Engine:** Models conservation of mass and osmotic equilibrium ($\text{Osm}_{ECF} = \text{Osm}_{ICF}$) using Darrow-Yannet principles.
+- **IV Solutions Included:**
+  - `0.9% NaCl` (Isotonic Saline - 308 mOsm/L)
+  - `Ringer's Lactate` (Balanced Isotonic - 273 mOsm/L)
+  - `5% Dextrose (D5W)` (Isotonic in bag → Physiologically Hypotonic after cellular glucose metabolism)
+  - `0.45% NaCl` (Hypotonic Saline - 154 mOsm/L)
+  - `3% NaCl` (Hypertonic Saline - 1026 mOsm/L)
+- **Clinical Scenarios:** Baseline Homeostasis, Hypernatremic Dehydration, SIADH/Hyponatremia, and Hypovolemic Shock.
+
+## 🚀 Deployment on GitHub Pages
+Zero build tools required! Simply push `index.html` and `README.md` to your repository and enable GitHub Pages from `Settings > Pages > Branch: main`.</textarea>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 bg-slate-50 dark:bg-slate-900/50">
+        <button onclick="downloadIndexHtml()" id="ui-download-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors">
+          ⬇ Descargar index.html
+        </button>
+        <button onclick="closeRepoModal()" id="ui-close-modal-btn" class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold transition-colors">
+          Cerrar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-16 opacity-0 transition-all duration-300 pointer-events-none">
+    <div class="px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-cyan-600 text-white text-xs font-semibold shadow-xl flex items-center gap-2">
+      <span>✓</span>
+      <span id="toast-msg">Acción completada</span>
+    </div>
+  </div>
+
+  <!-- Simulation Engine, Physics Model & Trilingual i18n Script -->
+  <script>
+    // =========================================================================
+    // 1. TRILINGUAL DICTIONARY (ESPAÑOL, FRANÇAIS, ENGLISH)
+    // =========================================================================
+    const I18N = {
+      es: {
+        subtitle: "Ósmosis y Terapia de Fluidos Intravenosos",
+        repoBtn: "GitHub Repo & Pages",
+        scenariosTitle: "Escenarios Clínicos (70 kg)",
+        resetBtn: "↺ Homeostasis",
+        scenNormalT: "Normal Basal",
+        scenHyperT: "Deshidratación Hiper",
+        scenSiadhT: "Hiponatremia / SIADH",
+        scenShockT: "Shock Hipovolémico",
+        ivPanelTitle: "Prescripción Intravenosa (IV)",
+        totalInfused: "Total: {vol} mL",
+        bolusLabel: "Volumen del Bolo a Administrar:",
+        fluidNs09Name: "Salino 0.9% (SSF)",
+        tagIso1: "Isotónico",
+        fluidNs09Desc: "Expande únicamente el espacio extracelular (ECF) sin desplazamiento neto hacia la célula.",
+        fluidRlName: "Ringer Lactato",
+        tagIso2: "Isotónico Balanceado",
+        fluidRlDesc: "Cristaloide balanceado de elección en reanimación; evita acidosis hiperclorémica.",
+        fluidD5wName: "Glucosado 5% (D5W)",
+        tagD5w: "Iso → Hipotónico",
+        fluidD5wDesc: "Isotónico en bolsa, pero al metabolizarse la glucosa queda agua libre que entra en la célula.",
+        d5wMetaLabel: "Metabolismo celular de glucosa:",
+        d5wMetaOn: "Activo (In vivo)",
+        d5wMetaOff: "Inhibido (En bolsa)",
+        fluidNs045Name: "Salino Hipotónico 0.45%",
+        tagHypo: "Hipotónico",
+        fluidNs045Desc: "Reduce osmolaridad plasmática; el agua se desplaza al ICF hidratando e hinchando las células.",
+        fluidNs3Name: "Salino Hipertónico 3%",
+        tagHyper: "Hipertónico",
+        fluidNs3Desc: "Eleva bruscamente la osmolaridad del ECF, extrayendo agua del ICF y encogiendo las células.",
+        statOsmLabel: "Osmolaridad Plasmática",
+        statNaLabel: "Sodio Sérico [Na⁺]",
+        statEcfLabel: "Volumen Extracelular",
+        statIcfLabel: "Volumen Intracelular",
+        legH2o: "Moléculas H₂O",
+        legNa: "Solutos Efectivos (Na⁺)",
+        legCell: "Célula (ICF)",
+        fluxLabel: "Desplazamiento ICF:",
+        volPctLabel: "Volumen Celular:",
+        footer: "Fluid-Compartment-Sim • Simulador Educativo de Fisiología y Terapia Intravenosa para Enfermería y Medicina de Urgencias.",
+        modalTitle: "Estructura del Repositorio y GitHub Pages",
+        modalSub: "Listo para desplegar sin dependencias de compilación (Zero-Build)",
+        modalTreeTitle: "1. Estructura recomendada de archivos en GitHub:",
+        modalStepsTitle: "2. Despliegue instantáneo en GitHub Pages:",
+        copyBtn: "Copiar README.md",
+        copiedToast: "README.md copiado al portapapeles",
+        downloadBtn: "⬇ Descargar index.html",
+        closeModalBtn: "Cerrar",
+        // Dynamic Tonicity Badges
+        badgeIsotonic: "ISOTÓNICO • EQUILIBRIO OSMÓTICO",
+        badgeMildHypo: "HIPOTÓNICO LEVE • EXPANSIÓN CELULAR",
+        badgeSevereHypo: "HIPOTÓNICO SEVERO • RIESGO EDEMA CEREBRAL / LISIS",
+        badgeMildHyper: "HIPERTÓNICO LEVE • DESHIDRATACIÓN CELULAR",
+        badgeSevereHyper: "HIPERTÓNICO SEVERO • CRENACIÓN CELULAR",
+        // Canvas labels
+        canvasEcf: "ESPACIO EXTRACELULAR (ECF)",
+        canvasIcf: "ESPACIO INTRACELULAR (ICF)",
+        canvasMembrane: "MEMBRANA SEMIPERMEABLE (ACUAPORINAS)",
+        // Clinical Feedback States
+        fb: {
+          normal: {
+            title: "Estado Basal Homeostático (Equilibrio Isotónico)",
+            alert: "",
+            body: "La osmolaridad extracelular (286 mOsm/L) iguala a la intracelular. No hay gradiente osmótico neto: el agua entra y sale a igual velocidad, manteniendo la morfología celular normal.",
+            pearl: "💡 Perla Clínica: El agua corporal total (~42 L en 70 kg) se divide en 2/3 Intracelular (28 L) y 1/3 Extracelular (14 L)."
+          },
+          isotonicExpanded: {
+            title: "Expansión Isotónica del Compartimento Extracelular",
+            alert: "",
+            body: "Al infundir una solución isotónica (SSF 0.9% o Ringer Lactato), la osmolaridad plasmática apenas varía. El 100% del volumen administrado permanece en el espacio extracelular (ECF) sin alterar el tamaño celular.",
+            pearl: "💡 Perla Clínica: Ideal en hipovolemia o shock hemorrágico. Vigilar sobrecarga hídrica (edema pulmonar) si se administran grandes volúmenes."
+          },
+          shock: {
+            title: "Shock Hipovolémico Isotónico (Déficit de ECF)",
+            alert: "HIPOVOLEMIA",
+            body: "Pérdida aguda de volumen extracelular (ej. hemorragia o diarrea isotónica). La osmolaridad sigue normal, por lo que las células conservan su volumen, pero la perfusión tisular está comprometida.",
+            pearl: "💡 Prescripción recomendada: Reanimar con cristaloides isotónicos (Ringer Lactato o Salino 0.9%) para restaurar el ECF."
+          },
+          hypernatremia: {
+            title: "Estado Hipertónico — Deshidratación y Crenación Celular",
+            alert: "HIPERTONICIDAD",
+            body: "El aumento de sodio y osmolaridad en el ECF genera una fuerza osmótica que extrae agua desde el interior de las células hacia el espacio extracelular. Las células se encogen (crenación).",
+            pearl: "💡 Riesgo Neurológico: La deshidratación neuronal puede causar hemorragia subaracnoidea. Corregir lentamente (máx. 8-10 mEq/L en 24h) con hipotónicos o D5W."
+          },
+          severeHyper: {
+            title: "¡Alerta Crítica! Hipertonicidad Extrema (Crenación Severa)",
+            alert: "RIESGO OSMÓTICO",
+            body: "La osmolaridad extracelular supera los 315 mOsm/L, provocando una salida masiva de agua intracelular. Las células sufren crenación marcada y disfunción metabólica.",
+            pearl: "💡 Precaución: Si esta corrección ocurrió demasiado rápido desde una hiponatremia previa, existe alto riesgo de Síndrome de Desmielinización Osmótica (SDO)."
+          },
+          siadh: {
+            title: "Estado Hipotónico — Edema Celular (Hinchazón)",
+            alert: "HIPOTONICIDAD",
+            body: "La baja osmolaridad plasmática hace que el agua se desplace por ósmosis hacia el interior de las células (mayor concentración de solutos). Las células se dilatan aumentando su turgencia.",
+            pearl: "💡 Prescripción recomendada: En hiponatremia sintomática aguda, administrar bolos controlados de Salino Hipertónico 3% para extraer agua de las neuronas."
+          },
+          severeHypo: {
+            title: "¡Alerta Crítica! Hipotonicidad Severa — Riesgo de Edema Cerebral y Lisis",
+            alert: "EDEMA CEREBRAL",
+            body: "La caída brusca de la osmolaridad plasmática (< 260 mOsm/L) fuerza una entrada masiva de agua libre al espacio intracelular. Los eritrocitos corren riesgo de hemólisis y las neuronas de herniación.",
+            pearl: "💡 Nunca administres soluciones hipotónicas (0.45% o D5W) en pacientes con edema cerebral, TCE o hiponatremia."
+          },
+          d5wPearl: {
+            title: "Efecto Glucosado 5% (D5W): Agua Libre Intracelular",
+            alert: "PERLA FISIOLÓGICA",
+            body: "Aunque la bolsa de D5W tiene 278 mOsm/L, la insulina introduce la glucosa en las células donde se metaboliza a CO₂ + H₂O. El resultado neto es infundir agua pura, reduciendo la osmolaridad y expandiendo ambos compartimentos (especialmente el ICF).",
+            pearl: "💡 Por eso el D5W NO sirve para reanimar un shock hipovolémico (solo ~8% queda intravascular) y está contraindicado en edema cerebral."
+          }
+        }
+      },
+
+      fr: {
+        subtitle: "Osmose et Thérapie par Fluides Intraveineux",
+        repoBtn: "Dépôt GitHub & Pages",
+        scenariosTitle: "Scénarios Cliniques (70 kg)",
+        resetBtn: "↺ Homéostasie",
+        scenNormalT: "Normal Basal",
+        scenHyperT: "Déshydratation Hyper",
+        scenSiadhT: "Hyponatrémie / SIADH",
+        scenShockT: "Choc Hypovolémique",
+        ivPanelTitle: "Prescription Intraveineuse (IV)",
+        totalInfused: "Total : {vol} mL",
+        bolusLabel: "Volume du Bolus à Administrer :",
+        fluidNs09Name: "Salé 0.9% (NaCl)",
+        tagIso1: "Isotonique",
+        fluidNs09Desc: "Augmente uniquement le volume extracellulaire (VEC) sans mouvement net vers la cellule.",
+        fluidRlName: "Ringer Lactate",
+        tagIso2: "Isotonique Équilibré",
+        fluidRlDesc: "Cristalloïde équilibré de choix en réanimation ; prévient l'acidose hyperchlorémique.",
+        fluidD5wName: "Glucosé 5% (G5%)",
+        tagD5w: "Iso → Hypotonique",
+        fluidD5wDesc: "Isotonique dans la poche, mais une fois le glucose métabolisé, l'eau libre entre dans la cellule.",
+        d5wMetaLabel: "Métabolisme cellulaire du glucose :",
+        d5wMetaOn: "Actif (In vivo)",
+        d5wMetaOff: "Inhibé (En poche)",
+        fluidNs045Name: "Salé Hypotonique 0.45%",
+        tagHypo: "Hypotonique",
+        fluidNs045Desc: "Diminue l'osmolarité plasmatique ; l'eau se déplace vers le VIC et fait gonfler les cellules.",
+        fluidNs3Name: "Salé Hypertonique 3%",
+        tagHyper: "Hypertonique",
+        fluidNs3Desc: "Augmente fortement l'osmolarité du VEC, attirant l'eau hors du VIC (crénation cellulaire).",
+        statOsmLabel: "Osmolarité Plasmatique",
+        statNaLabel: "Sodium Sérique [Na⁺]",
+        statEcfLabel: "Volume Extracellulaire",
+        statIcfLabel: "Volume Intracellulaire",
+        legH2o: "Molécules H₂O",
+        legNa: "Solutés Efficaces (Na⁺)",
+        legCell: "Cellule (VIC)",
+        fluxLabel: "Mouvement VIC :",
+        volPctLabel: "Volume Cellulaire :",
+        footer: "Fluid-Compartment-Sim • Simulateur Éducatif d'Osmose et Perfusion IV pour Soins Infirmiers et Médecine d'Urgence.",
+        modalTitle: "Structure du Dépôt GitHub et GitHub Pages",
+        modalSub: "Prêt à déployer sans compilation (Zero-Build)",
+        modalTreeTitle: "1. Structure recommandée des fichiers sur GitHub :",
+        modalStepsTitle: "2. Déploiement instantané sur GitHub Pages :",
+        copyBtn: "Copier README.md",
+        copiedToast: "README.md copié dans le presse-papiers",
+        downloadBtn: "⬇ Télécharger index.html",
+        closeModalBtn: "Fermer",
+        badgeIsotonic: "ISOTONIQUE • ÉQUILIBRE OSMOTIQUE",
+        badgeMildHypo: "HYPOTONIQUE LÉGER • GONFLEMENT CELLULAIRE",
+        badgeSevereHypo: "HYPOTONIQUE SÉVÈRE • RISQUE D'ŒDÈME CÉRÉBRAL",
+        badgeMildHyper: "HYPERTONIQUE LÉGER • DÉSHYDRATATION CELLULAIRE",
+        badgeSevereHyper: "HYPERTONIQUE SÉVÈRE • CRÉNATION CELLULAIRE",
+        canvasEcf: "ESPACE EXTRACELLULAIRE (VEC)",
+        canvasIcf: "ESPACE INTRACELLULAIRE (VIC)",
+        canvasMembrane: "MEMBRANE SEMI-PERMÉABLE (AQUAPORINES)",
+        fb: {
+          normal: {
+            title: "État Basal Homéostatique (Équilibre Isotonique)",
+            alert: "",
+            body: "L'osmolarité extracellulaire (286 mOsm/L) est égale à l'osmolarité intracellulaire. Aucun gradient osmotique net : l'eau entre et sort à vitesse égale, préservant la morphologie cellulaire.",
+            pearl: "💡 Perle Clinique : L'eau corporelle totale (~42 L chez 70 kg) se répartit en 2/3 Intracellulaire (28 L) et 1/3 Extracellulaire (14 L)."
+          },
+          isotonicExpanded: {
+            title: "Expansion Isotonique du Compartiment Extracellulaire",
+            alert: "",
+            body: "La perfusion d'une solution isotonique (NaCl 0.9% ou Ringer Lactate) maintient l'osmolarité stable. 100 % du volume reste dans le VEC sans modifier le volume cellulaire.",
+            pearl: "💡 Perle Clinique : Indiqué en cas d'hypovolémie ou de choc hémorragique. Surveiller le risque de surcharge pulmonaire."
+          },
+          shock: {
+            title: "Choc Hypovolémique Isotonique (Déficit du VEC)",
+            alert: "HYPOVOLÉMIE",
+            body: "Perte aiguë de volume extracellulaire (hémorragie ou pertes digestives isotoniques). L'osmolarité reste normale, les cellules gardent leur taille, mais la perfusion tissulaire chute.",
+            pearl: "💡 Prescription recommandée : Réanimer avec des cristalloïdes isotoniques (Ringer Lactate ou NaCl 0.9%) pour restaurer le VEC."
+          },
+          hypernatremia: {
+            title: "État Hypertonique — Déshydratation et Crénation Cellulaire",
+            alert: "HYPERTONICITÉ",
+            body: "L'élévation du sodium et de l'osmolarité dans le VEC crée un appel d'eau hors des cellules vers le milieu extracellulaire. Les cellules rétrécissent (crénation).",
+            pearl: "💡 Risque Neurologique : La déshydratation neuronale expose à l'hémorragie cérébrale. Corriger lentement (max 8-10 mEq/L/24h)."
+          },
+          severeHyper: {
+            title: "Alerte Critique ! Hypertonicité Extrême (Crénation Sévère)",
+            alert: "RISQUE OSMOTIQUE",
+            body: "L'osmolarité extracellulaire dépasse 315 mOsm/L, entraînant une sortie massive d'eau intracellulaire et une souffrance cellulaire aiguë.",
+            pearl: "💡 Attention : Une correction trop rapide d'une hyponatrémie expose au Syndrome de Démyélinisation Osmotique (SDO)."
+          },
+          siadh: {
+            title: "État Hypotonique — Œdème Cellulaire (Turgescence)",
+            alert: "HYPOTONICITÉ",
+            body: "La baisse de l'osmolarité plasmatique provoque un flux d'eau par osmose vers l'intérieur des cellules. Les cellules gonflent.",
+            pearl: "💡 Prescription recommandée : En cas d'hyponatrémie aiguë symptomatique, administrer des bolus contrôlés de NaCl Hypertonique 3%."
+          },
+          severeHypo: {
+            title: "Alerte Critique ! Hypotonicité Sévère — Risque d'Œdème Cérébral",
+            alert: "ŒDÈME CÉRÉBRAL",
+            body: "La chute brutale de l'osmolarité (< 260 mOsm/L) force l'entrée massive d'eau libre dans les cellules. Risque d'hémolyse et d'engagement cérébral.",
+            pearl: "💡 Ne jamais perfuser de solutés hypotoniques (0.45% ou G5%) en cas d'œdème cérébral ou de traumatisme crânien."
+          },
+          d5wPearl: {
+            title: "Effet du Glucosé 5% (G5%) : Eau Libre Intracellulaire",
+            alert: "PERLE PHYSIOLOGIQUE",
+            body: "Bien que le G5% affiche 278 mOsm/L dans la poche, le glucose est rapidement capté et métabolisé par les cellules en CO₂ + H₂O. Il ne reste que de l'eau libre qui dilue le VEC et entre dans le VIC.",
+            pearl: "💡 Le G5% est inefficace pour remplir le secteur vasculaire en cas de choc et est contre-indiqué dans l'œdème cérébral."
+          }
+        }
+      },
+
+      en: {
+        subtitle: "Osmosis & Intravenous Fluid Therapy Simulator",
+        repoBtn: "GitHub Repo & Pages",
+        scenariosTitle: "Clinical Scenarios (70 kg)",
+        resetBtn: "↺ Homeostasis",
+        scenNormalT: "Normal Baseline",
+        scenHyperT: "Hypernatremic Dehydr.",
+        scenSiadhT: "Hyponatremia / SIADH",
+        scenShockT: "Hypovolemic Shock",
+        ivPanelTitle: "Intravenous (IV) Prescription",
+        totalInfused: "Total: {vol} mL",
+        bolusLabel: "Bolus Volume to Infuse:",
+        fluidNs09Name: "0.9% Normal Saline",
+        tagIso1: "Isotonic",
+        fluidNs09Desc: "Expands only the extracellular fluid (ECF) compartment with zero net shift into cells.",
+        fluidRlName: "Ringer's Lactate",
+        tagIso2: "Balanced Isotonic",
+        fluidRlDesc: "Balanced crystalloid of choice in resuscitation; prevents hyperchloremic metabolic acidosis.",
+        fluidD5wName: "5% Dextrose (D5W)",
+        tagD5w: "Iso → Hypotonic",
+        fluidD5wDesc: "Isotonic in the IV bag, but once dextrose is metabolized, free water shifts into cells.",
+        d5wMetaLabel: "Cellular dextrose metabolism:",
+        d5wMetaOn: "Active (In vivo)",
+        d5wMetaOff: "Inhibited (In bag)",
+        fluidNs045Name: "0.45% Half-Normal Saline",
+        tagHypo: "Hypotonic",
+        fluidNs045Desc: "Lowers plasma osmolarity; water shifts into the ICF, hydrating and swelling cells.",
+        fluidNs3Name: "3% Hypertonic Saline",
+        tagHyper: "Hypertonic",
+        fluidNs3Desc: "Sharply increases ECF osmolarity, pulling water out of the ICF and shrinking cells.",
+        statOsmLabel: "Plasma Osmolarity",
+        statNaLabel: "Serum Sodium [Na⁺]",
+        statEcfLabel: "Extracellular Volume",
+        statIcfLabel: "Intracellular Volume",
+        legH2o: "H₂O Molecules",
+        legNa: "Effective Solutes (Na⁺)",
+        legCell: "Cell (ICF)",
+        fluxLabel: "Net ICF Shift:",
+        volPctLabel: "Cell Volume:",
+        footer: "Fluid-Compartment-Sim • Educational Physiology & IV Fluid Therapy Simulator for Nursing and Emergency Medicine.",
+        modalTitle: "GitHub Repository Structure & GitHub Pages",
+        modalSub: "Ready to deploy with zero build dependencies",
+        modalTreeTitle: "1. Recommended repository file structure:",
+        modalStepsTitle: "2. Instant deployment on GitHub Pages:",
+        copyBtn: "Copy README.md",
+        copiedToast: "README.md copied to clipboard",
+        downloadBtn: "⬇ Download index.html",
+        closeModalBtn: "Close",
+        badgeIsotonic: "ISOTONIC • OSMOTIC EQUILIBRIUM",
+        badgeMildHypo: "MILD HYPOTONIC • CELLULAR SWELLING",
+        badgeSevereHypo: "SEVERE HYPOTONIC • CEREBRAL EDEMA / LYSIS RISK",
+        badgeMildHyper: "MILD HYPERTONIC • CELLULAR DEHYDRATION",
+        badgeSevereHyper: "SEVERE HYPERTONIC • CELLULAR CRENATION",
+        canvasEcf: "EXTRACELLULAR FLUID (ECF)",
+        canvasIcf: "INTRACELLULAR FLUID (ICF)",
+        canvasMembrane: "SEMIPERMEABLE MEMBRANE (AQUAPORINS)",
+        fb: {
+          normal: {
+            title: "Homeostatic Baseline State (Isotonic Equilibrium)",
+            alert: "",
+            body: "Extracellular osmolarity (286 mOsm/L) matches intracellular osmolarity. There is no net osmotic gradient: water enters and exits across aquaporins at equal rates, preserving normal cell morphology.",
+            pearl: "💡 Clinical Pearl: Total body water (~42 L in a 70 kg adult) is distributed 2/3 Intracellular (28 L) and 1/3 Extracellular (14 L)."
+          },
+          isotonicExpanded: {
+            title: "Isotonic Expansion of Extracellular Compartment",
+            alert: "",
+            body: "Infusing an isotonic crystalloid (0.9% NaCl or Ringer's Lactate) keeps plasma osmolarity virtually unchanged. 100% of the infused fluid remains in the ECF without altering cell volume.",
+            pearl: "💡 Clinical Pearl: First-line therapy for hypovolemia or hemorrhagic shock. Monitor for pulmonary edema if large volumes are infused."
+          },
+          shock: {
+            title: "Isotonic Hypovolemic Shock (ECF Volume Deficit)",
+            alert: "HYPOVOLEMIA",
+            body: "Acute loss of extracellular fluid (e.g., hemorrhage or isotonic GI losses). Plasma osmolarity remains normal so cells retain their size, but intravascular perfusion is critically low.",
+            pearl: "💡 Recommended Prescription: Resuscitate with isotonic crystalloids (Ringer's Lactate or 0.9% Saline) to restore ECF volume."
+          },
+          hypernatremia: {
+            title: "Hypertonic State — Cellular Dehydration & Crenation",
+            alert: "HYPERTONICITY",
+            body: "Elevated sodium and osmolarity in the ECF create an osmotic gradient that draws water out of cells into the extracellular space. Cells shrink and crenate.",
+            pearl: "💡 Neurologic Risk: Neuronal shrinkage can tear bridging veins. Correct slowly (max 8–10 mEq/L per 24h) using hypotonic fluids or D5W."
+          },
+          severeHyper: {
+            title: "Critical Alert! Extreme Hypertonicity (Severe Crenation)",
+            alert: "OSMOTIC RISK",
+            body: "Extracellular osmolarity exceeds 315 mOsm/L, causing massive intracellular water efflux and severe cellular crenation.",
+            pearl: "💡 Warning: Overly rapid correction of chronic hyponatremia into a hypertonic state risks Osmotic Demyelination Syndrome (ODS)."
+          },
+          siadh: {
+            title: "Hypotonic State — Cellular Edema (Swelling)",
+            alert: "HYPOTONICITY",
+            body: "Low plasma osmolarity drives water by osmosis into the hyperosmolar intracellular space. Cells swell and turgor increases.",
+            pearl: "💡 Recommended Prescription: For acute symptomatic hyponatremia, administer controlled boluses of 3% Hypertonic Saline to draw water out of neurons."
+          },
+          severeHypo: {
+            title: "Critical Alert! Severe Hypotonicity — Cerebral Edema & Lysis Risk",
+            alert: "CEREBRAL EDEMA",
+            body: "A sharp drop in plasma osmolarity (< 260 mOsm/L) forces free water rapidly into cells. Red blood cells risk hemolysis and neurons risk cerebral herniation.",
+            pearl: "💡 Never administer hypotonic fluids (0.45% Saline or D5W) to patients with cerebral edema, TBI, or hyponatremia."
+          },
+          d5wPearl: {
+            title: "5% Dextrose (D5W) Effect: Intracellular Free Water",
+            alert: "PHYSIOLOGY PEARL",
+            body: "Although D5W has an osmolarity of 278 mOsm/L in the bag, insulin transports glucose into cells where it is metabolized into CO₂ + H₂O. The net physiological effect is infusing pure free water, lowering osmolarity and swelling cells.",
+            pearl: "💡 Because D5W distributes across total body water (only ~8% remains intravascular), it must NEVER be used for shock resuscitation."
+          }
+        }
+      }
+    };
+
+    // =========================================================================
+    // 2. PHYSIOLOGICAL COMPARTMENT MODEL (DARROW-YANNET CONSERVATION OF MASS)
+    // =========================================================================
+    const BASELINE = {
+      icfVol: 28.0,      // Liters (40% of 70 kg)
+      ecfVol: 14.0,      // Liters (20% of 70 kg)
+      osm: 286.0,        // mOsm/L
+      na: 140.0          // mEq/L
+    };
+
+    let state = {
+      lang: 'es',
+      selectedBolus: 500, // mL
+      d5wMetabolized: true,
+      lastFluidType: null,
+      activeScenario: 'normal',
+      totalInfusedMl: 0,
+
+      // True physiological state (volumes in Liters, solutes in mOsm)
+      icfVol: BASELINE.icfVol,
+      ecfVol: BASELINE.ecfVol,
+      icfSolutes: BASELINE.icfVol * BASELINE.osm, // 8008 mOsm (impermeant intracellular solutes)
+      ecfSolutes: BASELINE.ecfVol * BASELINE.osm, // 4004 mOsm (primarily Na+ and anions)
+      osm: BASELINE.osm,
+      na: BASELINE.na,
+
+      // Animated visual state (smoothly interpolated toward target)
+      visualCellScale: 1.0,
+      targetCellScale: 1.0,
+      osmoticFluxDirection: 0 // -1 (into cell / swelling), 0 (equilibrium), +1 (out of cell / shrinking)
+    };
+
+    // Recalculate osmotic equilibrium using Darrow-Yannet conservation of mass
+    function recalculateEquilibrium() {
+      const totalWater = state.icfVol + state.ecfVol;
+      const totalSolutes = state.icfSolutes + state.ecfSolutes;
+
+      // New equilibrium osmolarity across both compartments
+      const newOsm = totalSolutes / totalWater;
+      const prevIcfVol = state.icfVol;
+
+      // Water distributes proportionally to effective solutes in each compartment
+      state.icfVol = state.icfSolutes / newOsm;
+      state.ecfVol = state.ecfSolutes / newOsm;
+      state.osm = newOsm;
+
+      // Serum Sodium approximates ECF osmolarity / 2.043 (accounting for glucose/urea baseline)
+      state.na = (newOsm / BASELINE.osm) * BASELINE.na;
+
+      // Cell volume ratio relative to baseline 28.0L
+      const volRatio = state.icfVol / BASELINE.icfVol;
+      state.targetCellScale = Math.max(0.62, Math.min(1.42, volRatio));
+
+      const deltaIcf = state.icfVol - prevIcfVol;
+      if (Math.abs(deltaIcf) > 0.01) {
+        state.osmoticFluxDirection = deltaIcf > 0 ? -1 : 1; // -1 = water enters cell, +1 = water exits cell
+      } else {
+        state.osmoticFluxDirection = 0;
+      }
+
+      updateUI();
+    }
+
+    // Load clinical scenarios
+    function loadScenario(type) {
+      state.activeScenario = type;
+      state.lastFluidType = null;
+      state.totalInfusedMl = 0;
+
+      if (type === 'normal') {
+        state.icfVol = 28.0;
+        state.ecfVol = 14.0;
+        state.icfSolutes = 28.0 * 286.0;
+        state.ecfSolutes = 14.0 * 286.0;
+      } else if (type === 'hypernatremia') {
+        // Pure water deficit (~4.5L water loss -> Na ~162, Osm ~330)
+        state.icfSolutes = 28.0 * 286.0;
+        state.ecfSolutes = 14.0 * 286.0;
+        state.icfVol = 24.2;
+        state.ecfVol = 12.1;
+      } else if (type === 'siadh') {
+        // Water retention + mild natriuresis (Na ~118, Osm ~242)
+        state.icfSolutes = 28.0 * 286.0;
+        state.ecfSolutes = 13.0 * 286.0;
+        state.icfVol = 33.1;
+        state.ecfVol = 15.3;
+      } else if (type === 'shock') {
+        // Isotonic ECF loss of 3.5 L (hemorrhage / severe diarrhea)
+        state.icfSolutes = 28.0 * 286.0;
+        state.ecfSolutes = 10.5 * 286.0;
+        state.icfVol = 28.0;
+        state.ecfVol = 10.5;
+      }
+
+      highlightScenarioButton(type);
+      recalculateEquilibrium();
+    }
+
+    function resetBaseline() {
+      loadScenario('normal');
+    }
+
+    // Infuse IV fluid bolus
+    function infuseFluid(fluidId) {
+      const liters = state.selectedBolus / 1000.0;
+      state.totalInfusedMl += state.selectedBolus;
+      state.lastFluidType = fluidId;
+
+      let addedOsmoles = 0; // Effective osmoles added to ECF
+
+      switch (fluidId) {
+        case 'ns09':
+          // 0.9% NaCl: 308 mOsm/L (effective osmoles = 308 * L, slightly hypertonic vs 286)
+          addedOsmoles = 308.0 * liters;
+          break;
+        case 'rl':
+          // Ringer's Lactate: 273 mOsm/L (effective tonicity ~273)
+          addedOsmoles = 273.0 * liters;
+          break;
+        case 'd5w':
+          // D5W: 278 mOsm/L in bag, 0 effective osmoles once dextrose is metabolized
+          addedOsmoles = state.d5wMetabolized ? 0.0 : (278.0 * liters);
+          break;
+        case 'ns045':
+          // 0.45% NaCl: 154 mOsm/L
+          addedOsmoles = 154.0 * liters;
+          break;
+        case 'ns3':
+          // 3% NaCl: 1026 mOsm/L
+          addedOsmoles = 1026.0 * liters;
+          break;
+      }
+
+      state.ecfVol += liters;
+      state.ecfSolutes += addedOsmoles;
+
+      recalculateEquilibrium();
+      spawnInfusionBurst(fluidId);
+    }
+
+    function selectBolus(ml) {
+      state.selectedBolus = ml;
+      document.querySelectorAll('.bolus-btn').forEach(btn => {
+        btn.classList.remove('bg-cyan-600', 'text-white', 'border-cyan-600', 'shadow-sm');
+        btn.classList.add('bg-slate-50', 'dark:bg-slate-800/60', 'text-slate-700', 'dark:text-slate-300', 'border-slate-200', 'dark:border-slate-700');
+      });
+      const active = document.getElementById(`bolus-${ml}`);
+      if (active) {
+        active.classList.remove('bg-slate-50', 'dark:bg-slate-800/60', 'text-slate-700', 'dark:text-slate-300', 'border-slate-200', 'dark:border-slate-700');
+        active.classList.add('bg-cyan-600', 'text-white', 'border-cyan-600', 'shadow-sm');
+      }
+    }
+
+    function toggleD5WMetabolism() {
+      state.d5wMetabolized = !state.d5wMetabolized;
+      updateD5WButtonUI();
+    }
+
+    function updateD5WButtonUI() {
+      const btn = document.getElementById('d5w-meta-btn');
+      const t = I18N[state.lang];
+      if (state.d5wMetabolized) {
+        btn.textContent = t.d5wMetaOn;
+        btn.className = "px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-600 text-white transition-colors";
+      } else {
+        btn.textContent = t.d5wMetaOff;
+        btn.className = "px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors";
+      }
+    }
+
+    function highlightScenarioButton(type) {
+      document.querySelectorAll('.scen-btn').forEach(btn => {
+        btn.classList.remove('ring-2', 'ring-cyan-500', 'bg-cyan-500/5');
+      });
+      const active = document.getElementById(`scen-${type}`);
+      if (active) {
+        active.classList.add('ring-2', 'ring-cyan-500', 'bg-cyan-500/5');
+      }
+    }
+
+    // =========================================================================
+    // 3. UI & TELEMETRY UPDATES
+    // =========================================================================
+    function updateUI() {
+      const t = I18N[state.lang];
+
+      // Telemetry Numbers
+      const osmEl = document.getElementById('val-osm');
+      const naEl = document.getElementById('val-na');
+      const ecfEl = document.getElementById('val-ecf');
+      const icfEl = document.getElementById('val-icf');
+
+      osmEl.textContent = state.osm.toFixed(0);
+      naEl.textContent = state.na.toFixed(1);
+      ecfEl.textContent = state.ecfVol.toFixed(2);
+      icfEl.textContent = state.icfVol.toFixed(2);
+
+      // Volume deltas from baseline
+      const ecfDiff = state.ecfVol - BASELINE.ecfVol;
+      const icfDiff = state.icfVol - BASELINE.icfVol;
+      document.getElementById('val-ecf-diff').textContent = `Δ ${ecfDiff >= 0 ? '+' : ''}${ecfDiff.toFixed(2)} L`;
+      document.getElementById('val-icf-diff').textContent = `Δ ${icfDiff >= 0 ? '+' : ''}${icfDiff.toFixed(2)} L`;
+
+      // Infused volume counter
+      document.getElementById('ui-total-infused').textContent = t.totalInfused.replace('{vol}', state.totalInfusedMl);
+
+      // Cell volume percentage & flux readout
+      const pct = (state.icfVol / BASELINE.icfVol) * 100;
+      document.getElementById('val-cell-pct').textContent = `${pct.toFixed(1)}%`;
+
+      const fluxMl = Math.round(icfDiff * 1000);
+      const fluxEl = document.getElementById('val-flux');
+      if (Math.abs(fluxMl) < 30) {
+        fluxEl.textContent = "0 mL (Equilibrio)";
+        fluxEl.className = "font-bold text-emerald-500 ml-1";
+      } else if (fluxMl > 0) {
+        fluxEl.textContent = `+${fluxMl} mL → ICF (Entrada)`;
+        fluxEl.className = "font-bold text-purple-500 ml-1";
+      } else {
+        fluxEl.textContent = `${fluxMl} mL → ECF (Salida)`;
+        fluxEl.className = "font-bold text-amber-500 ml-1";
+      }
+
+      // Color coding for Osmolarity & Sodium
+      if (state.osm < 270 || state.osm > 300) {
+        osmEl.className = "text-2xl font-mono font-bold text-rose-500";
+        naEl.className = "text-2xl font-mono font-bold text-rose-500";
+      } else {
+        osmEl.className = "text-2xl font-mono font-bold text-cyan-600 dark:text-cyan-400";
+        naEl.className = "text-2xl font-mono font-bold text-sky-600 dark:text-sky-400";
+      }
+
+      // Tonicity Badge & Didactic Feedback Selection
+      const badge = document.getElementById('tonicity-badge');
+      const card = document.getElementById('clinical-feedback-card');
+      const alertPill = document.getElementById('feedback-alert-pill');
+      let fbKey = 'normal';
+
+      if (state.osm <= 262) {
+        badge.textContent = t.badgeSevereHypo;
+        badge.className = "px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30";
+        card.style.borderLeftColor = "#f43f5e";
+        fbKey = 'severeHypo';
+      } else if (state.osm < 276) {
+        badge.textContent = t.badgeMildHypo;
+        badge.className = "px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30";
+        card.style.borderLeftColor = "#a855f7";
+        fbKey = (state.lastFluidType === 'd5w' && state.d5wMetabolized) ? 'd5wPearl' : 'siadh';
+      } else if (state.osm >= 312) {
+        badge.textContent = t.badgeSevereHyper;
+        badge.className = "px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30";
+        card.style.borderLeftColor = "#f43f5e";
+        fbKey = 'severeHyper';
+      } else if (state.osm > 296) {
+        badge.textContent = t.badgeMildHyper;
+        badge.className = "px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30";
+        card.style.borderLeftColor = "#f59e0b";
+        fbKey = 'hypernatremia';
+      } else {
+        badge.textContent = t.badgeIsotonic;
+        badge.className = "px-3 py-1 rounded-full text-xs font-bold tracking-wide bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30";
+        card.style.borderLeftColor = "#06b6d4";
+        if (state.lastFluidType === 'd5w' && state.d5wMetabolized) {
+          fbKey = 'd5wPearl';
+        } else if (state.ecfVol < 11.8) {
+          fbKey = 'shock';
+          card.style.borderLeftColor = "#f43f5e";
+        } else if (state.ecfVol > 14.4) {
+          fbKey = 'isotonicExpanded';
+        } else {
+          fbKey = 'normal';
+        }
+      }
+
+      const fbData = t.fb[fbKey];
+      document.getElementById('feedback-title').textContent = fbData.title;
+      document.getElementById('feedback-body').textContent = fbData.body;
+      document.getElementById('feedback-pearl').textContent = fbData.pearl;
+
+      if (fbData.alert) {
+        alertPill.textContent = fbData.alert;
+        alertPill.classList.remove('hidden');
+      } else {
+        alertPill.classList.add('hidden');
+      }
+    }
+
+    // Apply language translations across DOM
+    function setLanguage(lang) {
+      state.lang = lang;
+      document.documentElement.lang = lang;
+      const t = I18N[lang];
+
+      // Update language pill buttons
+      document.querySelectorAll('.lang-btn').forEach(btn => {
+        btn.classList.remove('bg-white', 'dark:bg-slate-700', 'text-cyan-600', 'dark:text-cyan-400', 'shadow-sm');
+        btn.classList.add('text-slate-600', 'dark:text-slate-400');
+      });
+      const activeLangBtn = document.getElementById(`lang-${lang}`);
+      if (activeLangBtn) {
+        activeLangBtn.classList.remove('text-slate-600', 'dark:text-slate-400');
+        activeLangBtn.classList.add('bg-white', 'dark:bg-slate-700', 'text-cyan-600', 'dark:text-cyan-400', 'shadow-sm');
+      }
+
+      // Map text IDs
+      const textMap = {
+        'ui-subtitle': t.subtitle,
+        'ui-repo-btn': t.repoBtn,
+        'ui-scenarios-title': t.scenariosTitle,
+        'ui-reset-btn': t.resetBtn,
+        'ui-scen-normal-t': t.scenNormalT,
+        'ui-scen-hyper-t': t.scenHyperT,
+        'ui-scen-siadh-t': t.scenSiadhT,
+        'ui-scen-shock-t': t.scenShockT,
+        'ui-iv-panel-title': t.ivPanelTitle,
+        'ui-bolus-label': t.bolusLabel,
+        'ui-fluid-ns09-name': t.fluidNs09Name,
+        'ui-tag-iso-1': t.tagIso1,
+        'ui-fluid-ns09-desc': t.fluidNs09Desc,
+        'ui-fluid-rl-name': t.fluidRlName,
+        'ui-tag-iso-2': t.tagIso2,
+        'ui-fluid-rl-desc': t.fluidRlDesc,
+        'ui-fluid-d5w-name': t.fluidD5wName,
+        'ui-tag-d5w': t.tagD5w,
+        'ui-fluid-d5w-desc': t.fluidD5wDesc,
+        'ui-d5w-meta-label': t.d5wMetaLabel,
+        'ui-fluid-ns045-name': t.fluidNs045Name,
+        'ui-tag-hypo': t.tagHypo,
+        'ui-fluid-ns045-desc': t.fluidNs045Desc,
+        'ui-fluid-ns3-name': t.fluidNs3Name,
+        'ui-tag-hyper': t.tagHyper,
+        'ui-fluid-ns3-desc': t.fluidNs3Desc,
+        'ui-stat-osm-label': t.statOsmLabel,
+        'ui-stat-na-label': t.statNaLabel,
+        'ui-stat-ecf-label': t.statEcfLabel,
+        'ui-stat-icf-label': t.statIcfLabel,
+        'ui-leg-h2o': t.legH2o,
+        'ui-leg-na': t.legNa,
+        'ui-leg-cell': t.legCell,
+        'ui-flux-label': t.fluxLabel,
+        'ui-vol-pct-label': t.volPctLabel,
+        'ui-footer': t.footer,
+        'ui-modal-title': t.modalTitle,
+        'ui-modal-sub': t.modalSub,
+        'ui-modal-tree-title': t.modalTreeTitle,
+        'ui-modal-steps-title': t.modalStepsTitle,
+        'copy-readme-btn': t.copyBtn,
+        'ui-download-btn': t.downloadBtn,
+        'ui-close-modal-btn': t.closeModalBtn
+      };
+
+      for (const [id, val] of Object.entries(textMap)) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = val;
+      }
+
+      updateD5WButtonUI();
+      updateUI();
+    }
+
+    // =========================================================================
+    // 4. INTERACTIVE HTML5 CANVAS OSMOSIS & CELLULAR MORPHOLOGY ENGINE
+    // =========================================================================
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    let particles = [];
+    let burstParticles = [];
+    let animTime = 0;
+
+    function resizeCanvas() {
+      const wrapper = document.getElementById('canvas-wrapper');
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = wrapper.clientWidth * dpr;
+      canvas.height = wrapper.clientHeight * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    // Initialize H2O and Solute particles
+    function initParticles() {
+      particles = [];
+      for (let i = 0; i < 65; i++) {
+        particles.push({
+          type: 'h2o',
+          x: Math.random(),
+          y: Math.random(),
+          vx: (Math.random() - 0.5) * 0.004,
+          vy: (Math.random() - 0.5) * 0.004,
+          r: 3.2
+        });
+      }
+      for (let i = 0; i < 42; i++) {
+        particles.push({
+          type: 'solute',
+          inCell: i < 16, // Solutes stay in their compartment (impermeant membrane)
+          x: Math.random(),
+          y: Math.random(),
+          vx: (Math.random() - 0.5) * 0.003,
+          vy: (Math.random() - 0.5) * 0.003,
+          r: 4.2
+        });
+      }
+    }
+
+    function spawnInfusionBurst(fluidId) {
+      const color = fluidId === 'ns3' ? '#f59e0b' : (fluidId === 'ns045' || fluidId === 'd5w' ? '#a855f7' : '#38bdf8');
+      for (let i = 0; i < 24; i++) {
+        burstParticles.push({
+          x: 0.12 + Math.random() * 0.1,
+          y: 0.15 + Math.random() * 0.2,
+          vx: 0.003 + Math.random() * 0.006,
+          vy: (Math.random() - 0.5) * 0.006,
+          alpha: 1.0,
+          color
+        });
+      }
+    }
+
+    // Draw organic cell membrane (crenated in hypertonic, biconcave in isotonic, turgid/swollen in hypotonic)
+    function drawCell(cx, cy, baseRadius, scale, isDark) {
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      const radius = baseRadius * scale;
+      // Crenation factor: > 0 when scale < 0.94 (hypertonic shrinkage)
+      const crenation = scale < 0.95 ? Math.min(1.0, (0.95 - scale) * 4.2) : 0;
+      // Swelling tension: > 0 when scale > 1.06 (hypotonic turgor)
+      const turgor = scale > 1.05 ? Math.min(1.0, (scale - 1.05) * 3.2) : 0;
+
+      // Outer membrane path
+      ctx.beginPath();
+      const lobes = 14;
+      const steps = 140;
+      for (let i = 0; i <= steps; i++) {
+        const theta = (i / steps) * Math.PI * 2;
+        // Spiky scalloped wave for crenation, smooth circle for swelling
+        const spike = crenation > 0
+          ? Math.sin(theta * lobes + animTime * 1.5) * (radius * 0.11 * crenation)
+          : Math.sin(theta * 4 + animTime * 2) * (radius * 0.015 * (1 - turgor));
+        const r = radius + spike;
+        const px = Math.cos(theta) * r;
+        const py = Math.sin(theta) * r * (0.86 + turgor * 0.12); // Slightly oval at rest, spherical when swollen
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+
+      // Gradient fill representing cytoplasm (ICF)
+      const grad = ctx.createRadialGradient(0, 0, radius * 0.1, 0, 0, radius);
+      if (turgor > 0.65) {
+        // High lysis / edema tension glow
+        grad.addColorStop(0, isDark ? 'rgba(244, 63, 94, 0.35)' : 'rgba(244, 63, 94, 0.25)');
+        grad.addColorStop(1, isDark ? 'rgba(168, 85, 247, 0.55)' : 'rgba(168, 85, 247, 0.42)');
+      } else if (crenation > 0.4) {
+        grad.addColorStop(0, isDark ? 'rgba(245, 158, 11, 0.30)' : 'rgba(245, 158, 11, 0.22)');
+        grad.addColorStop(1, isDark ? 'rgba(225, 29, 72, 0.50)' : 'rgba(225, 29, 72, 0.38)');
+      } else {
+        grad.addColorStop(0, isDark ? 'rgba(168, 85, 247, 0.22)' : 'rgba(168, 85, 247, 0.15)');
+        grad.addColorStop(1, isDark ? 'rgba(236, 72, 153, 0.45)' : 'rgba(236, 72, 153, 0.35)');
+      }
+
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Lipid bilayer border
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = turgor > 0.65 ? '#f43f5e' : (crenation > 0.4 ? '#f59e0b' : '#ec4899');
+      ctx.stroke();
+
+      // Inner biconcave dimple (visible when isotonic, disappears when swollen)
+      if (turgor < 0.5) {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, radius * 0.42 * (1 - turgor), radius * 0.28 * (1 - turgor), 0, 0, Math.PI * 2);
+        ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.35)' : 'rgba(255, 255, 255, 0.35)';
+        ctx.fill();
+      }
+
+      // Aquaporin channels along perimeter (4 cardinal points)
+      const channelAngles = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
+      channelAngles.forEach(ang => {
+        const cxP = Math.cos(ang) * radius;
+        const cyP = Math.sin(ang) * radius * (0.86 + turgor * 0.12);
+        ctx.save();
+        ctx.translate(cxP, cyP);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#06b6d4';
+        ctx.fillRect(-4, -5, 8, 3);
+        ctx.fillRect(-4, 2, 8, 3);
+        ctx.restore();
+      });
+
+      ctx.restore();
+    }
+
+    function renderLoop() {
+      animTime += 0.016;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      const isDark = document.documentElement.classList.contains('dark');
+      const t = I18N[state.lang];
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Smoothly interpolate cell volume scale
+      state.visualCellScale += (state.targetCellScale - state.visualCellScale) * 0.06;
+
+      // Center of primary cell
+      const cellX = w * 0.56;
+      const cellY = h * 0.48;
+      const baseRadius = Math.min(w, h) * 0.26;
+      const currentRadius = baseRadius * state.visualCellScale;
+
+      // Draw ECF Compartment Label (Top Left)
+      ctx.fillStyle = isDark ? 'rgba(56, 189, 248, 0.85)' : 'rgba(2, 132, 199, 0.9)';
+      ctx.font = '700 11px Inter, sans-serif';
+      ctx.fillText(t.canvasEcf, 16, 24);
+
+      // Draw IV Catheter / Drip source indicator on Left
+      ctx.strokeStyle = isDark ? 'rgba(56, 189, 248, 0.35)' : 'rgba(2, 132, 199, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.22);
+      ctx.lineTo(42, h * 0.22);
+      ctx.stroke();
+      ctx.fillStyle = '#06b6d4';
+      ctx.beginPath();
+      ctx.arc(42, h * 0.22, 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Update & draw particles
+      // Adjust visible extracellular solute density visually based on osmolarity
+      const visibleSoluteCount = Math.min(42, Math.max(12, Math.round((state.osm - 210) / 3.2)));
+
+      particles.forEach((p, idx) => {
+        if (p.type === 'solute' && idx > visibleSoluteCount + 16) return;
+
+        // Osmotic bias velocity for H2O molecules near membrane
+        const dx = p.x * w - cellX;
+        const dy = p.y * h - cellY;
+        const dist = Math.hypot(dx, dy);
+
+        if (p.type === 'h2o') {
+          // Apply subtle osmotic pull toward or away from cell center
+          const gradient = (state.osm - BASELINE.osm) / 10000; // + pulls out, - pushes in
+          if (dist > 10) {
+            p.vx += (dx / dist) * gradient * 0.08;
+            p.vy += (dy / dist) * gradient * 0.08;
+          }
+          // Damping to keep speeds natural
+          p.vx *= 0.985;
+          p.vy *= 0.985;
+          if (Math.hypot(p.vx, p.vy) < 0.0015) {
+            p.vx += (Math.random() - 0.5) * 0.002;
+            p.vy += (Math.random() - 0.5) * 0.002;
+          }
+        } else {
+          // Impermeant solutes bounce off the cell membrane!
+          const margin = 10;
+          if (p.inCell && dist > currentRadius - margin && dist > 1) {
+            p.vx = -(dx / dist) * 0.003;
+            p.vy = -(dy / dist) * 0.003;
+          } else if (!p.inCell && dist < currentRadius + margin && dist > 1) {
+            p.vx = (dx / dist) * 0.003;
+            p.vy = (dy / dist) * 0.003;
+          }
+        }
+
+        p.x += p.vx;
+        p.y += p.vy;
+
+        // Bounce off canvas walls
+        if (p.x < 0.02 || p.x > 0.98) p.vx *= -1;
+        if (p.y < 0.05 || p.y > 0.92) p.vy *= -1;
+        p.x = Math.max(0.02, Math.min(0.98, p.x));
+        p.y = Math.max(0.05, Math.min(0.92, p.y));
+
+        // Draw particle
+        ctx.beginPath();
+        ctx.arc(p.x * w, p.y * h, p.r, 0, Math.PI * 2);
+        if (p.type === 'h2o') {
+          ctx.fillStyle = isDark ? 'rgba(56, 189, 248, 0.8)' : 'rgba(14, 165, 233, 0.85)';
+        } else {
+          ctx.fillStyle = isDark ? 'rgba(251, 191, 36, 0.9)' : 'rgba(217, 119, 6, 0.9)';
+        }
+        ctx.fill();
+      });
+
+      // Draw Central Cell (ICF)
+      drawCell(cellX, cellY, baseRadius, state.visualCellScale, isDark);
+
+      // Draw ICF Label inside cell
+      ctx.fillStyle = isDark ? '#f8fafc' : '#1e293b';
+      ctx.font = '700 11px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(t.canvasIcf, cellX, cellY - 4);
+      ctx.font = '600 11px JetBrains Mono, monospace';
+      ctx.fillStyle = isDark ? '#c084fc' : '#7e22ce';
+      ctx.fillText(`${state.icfVol.toFixed(1)} L`, cellX, cellY + 12);
+      ctx.textAlign = 'left';
+
+      // Draw Osmotic Flow Arrows across membrane when gradient exists
+      const osmDiff = state.osm - BASELINE.osm;
+      if (Math.abs(osmDiff) > 6) {
+        const intoCell = osmDiff < 0; // Hypotonic -> water enters cell
+        const arrowColor = intoCell ? '#a855f7' : '#f59e0b';
+        const pulse = (Math.sin(animTime * 5) + 1) * 0.5;
+
+        [0, Math.PI].forEach(side => {
+          const dir = side === 0 ? 1 : -1;
+          const startX = cellX + dir * (currentRadius + (intoCell ? 34 : 8));
+          const endX = cellX + dir * (currentRadius + (intoCell ? 8 : 34));
+
+          ctx.save();
+          ctx.strokeStyle = arrowColor;
+          ctx.fillStyle = arrowColor;
+          ctx.globalAlpha = 0.45 + pulse * 0.55;
+          ctx.lineWidth = 3;
+
+          ctx.beginPath();
+          ctx.moveTo(startX, cellY);
+          ctx.lineTo(endX, cellY);
+          ctx.stroke();
+
+          // Arrowhead
+          const headDir = endX > startX ? 1 : -1;
+          ctx.beginPath();
+          ctx.moveTo(endX, cellY);
+          ctx.lineTo(endX - headDir * 8, cellY - 5);
+          ctx.lineTo(endX - headDir * 8, cellY + 5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        });
+      }
+
+      // Draw Infusion Burst Particles
+      for (let i = burstParticles.length - 1; i >= 0; i--) {
+        const bp = burstParticles[i];
+        bp.x += bp.vx;
+        bp.y += bp.vy;
+        bp.alpha -= 0.018;
+        if (bp.alpha <= 0) {
+          burstParticles.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = bp.alpha;
+        ctx.fillStyle = bp.color;
+        ctx.beginPath();
+        ctx.arc(bp.x * w, bp.y * h, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    // =========================================================================
+    // 5. THEME, MODAL & CLIPBOARD HELPERS
+    // =========================================================================
+    function toggleTheme() {
+      document.documentElement.classList.toggle('dark');
+    }
+
+    function openRepoModal() {
+      const modal = document.getElementById('repo-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeRepoModal() {
+      const modal = document.getElementById('repo-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      toast.classList.remove('translate-y-16', 'opacity-0');
+      setTimeout(() => {
+        toast.classList.add('translate-y-16', 'opacity-0');
+      }, 2600);
+    }
+
+    function copyReadme() {
+      const textarea = document.getElementById('readme-content');
+      textarea.select();
+      textarea.setSelectionRange(0, 99999);
+      document.execCommand('copy');
+      showToast(I18N[state.lang].copiedToast);
+    }
+
+    function downloadIndexHtml() {
+      const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+      const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'index.html';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("index.html descargado");
+    }
+
+    // =========================================================================
+    // 6. INITIALIZATION ON WINDOW LOAD
+    // =========================================================================
+    window.addEventListener('resize', resizeCanvas);
+    window.onload = function () {
+      resizeCanvas();
+      initParticles();
+      selectBolus(500);
+      setLanguage('es');
+      loadScenario('normal');
+      renderLoop();
+    };
+  </script>
+<div style="position:fixed;bottom:8px;right:12px;font-family:monospace;font-weight:700"><span style="color:#22c55e">MagoPredator</span> <span style="color:#ef4444">SPAIN</span> · Pedro Sordo Martínez · <a href="https://github.com/amurlaniakea/Fluid-Compartment-Sim">GitHub</a></div></body>
+</html>
